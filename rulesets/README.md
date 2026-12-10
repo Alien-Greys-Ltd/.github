@@ -32,15 +32,25 @@ each targeted repository:
 Pull requests must pass a check named `Lint code base`, reported by the
 GitHub Actions app (integration ID 15368). A status with the same name from
 any other source does not count. Branches do not need to be up to date with
-the default branch before merging. See
+the default branch before merging, and the check is not enforced when a
+default branch is first created. See
 [ADR 0002](../docs/adr/0002-require-lint-check.md).
 
 **Before tagging a repository `ruleset-pilot`, make sure it has a workflow
 job named `Lint code base` that runs on every pull request.** Without one,
-no pull request in that repository can merge. Repositories created from the
-organisation template have this job. Do not add path filters to it: a
-workflow skipped by a path filter never reports, and the pull request waits
-for ever.
+no pull request in that repository can merge.
+
+- Repositories created from the organisation template after the job was
+  named (generic-template#18) have it. Older ones must rename their job.
+- Do not filter the `pull_request` trigger by `paths` or `branches`. A
+  skipped workflow never reports, so the pull request waits for ever. A
+  `branches` filter also strands stacked pull requests that are later
+  retargeted to the default branch.
+- CODEOWNERS must cover `.github/workflows/`. A pull request can change the
+  workflow that reports the check, so the check is only as strong as the
+  review of that change.
+- Pull requests already open when the rule is applied need a new push before
+  the check reports.
 
 ### Admin bypass
 
@@ -113,7 +123,22 @@ Run as an organisation admin, with `admin:org` scope
    EOF
    ```
 
-3. Preview the change. This is a dry run that changes nothing:
+3. Check that every pilot repository reports the lint check. Each line
+   should show `Lint code base` from `github-actions` on a recent pull
+   request:
+
+   ```bash
+   for r in $(gh api /orgs/Alien-Greys-Ltd/properties/values --paginate \
+       --jq '.[] | select(any(.properties[]; .property_name == "ruleset-pilot" and .value == "true")) | .repository_name'); do
+     pr=$(gh pr list -R "Alien-Greys-Ltd/$r" --state all --limit 1 --json number --jq '.[0].number')
+     [ -z "$pr" ] && { echo "$r: no pull requests"; continue; }
+     sha=$(gh pr view "$pr" -R "Alien-Greys-Ltd/$r" --json headRefOid --jq .headRefOid)
+     echo "$r: $(gh api "/repos/Alien-Greys-Ltd/$r/commits/$sha/check-runs" \
+       --jq '[.check_runs[] | select(.name == "Lint code base") | .app.slug] | unique | join(",")')"
+   done
+   ```
+
+4. Preview the change. This is a dry run that changes nothing:
 
    ```bash
    rulesets/apply.sh rulesets/default-branch.json
@@ -123,7 +148,7 @@ Run as an organisation admin, with `admin:org` scope
    difference from the live version. Fields that GitHub adds with default
    values can appear in the difference; they are harmless.
 
-4. Apply it:
+5. Apply it:
 
    ```bash
    rulesets/apply.sh rulesets/default-branch.json --execute

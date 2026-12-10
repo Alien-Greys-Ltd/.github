@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Lets an admin recheck main, for example after a SuperLinter upgrade.
+  workflow_dispatch:
 
 permissions: {}
 

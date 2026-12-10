@@ -60,7 +60,9 @@ Accepted risks, to be reviewed after the pilot:
   unreviewed. Bypass events should be checked in the audit log.
 - **Status checks are not required org-wide**, because they differ between
   repositories. SuperLinter and Codacy are therefore not a hard gate unless a
-  repository adds its own ruleset for them.
+  repository adds its own ruleset for them. Partly superseded by
+  [ADR 0002](0002-require-lint-check.md), which requires the SuperLinter check
+  only.
 - **Phase 1 gap.** Repositories outside the pilot, including new ones, have no
   protection from this ruleset until tagged.
 - **Classic protection stacks with rulesets** and the stricter setting wins.
