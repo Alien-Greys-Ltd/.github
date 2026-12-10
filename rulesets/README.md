@@ -23,8 +23,24 @@ each targeted repository:
 | Approval of the most recent push      | Required (the last pusher cannot approve)             |
 | Conversation resolution               | Required                                              |
 | Merge method                          | Squash only                                           |
+| Required status check                 | `Lint code base` from GitHub Actions                  |
 | Force push and branch deletion        | Blocked                                               |
 | Bypass                                | Organisation admins, see below                        |
+
+### Required lint check
+
+Pull requests must pass a check named `Lint code base`, reported by the
+GitHub Actions app (integration ID 15368). A status with the same name from
+any other source does not count. Branches do not need to be up to date with
+the default branch before merging. See
+[ADR 0002](../docs/adr/0002-require-lint-check.md).
+
+**Before tagging a repository `ruleset-pilot`, make sure it has a workflow
+job named `Lint code base` that runs on every pull request.** Without one,
+no pull request in that repository can merge. Repositories created from the
+organisation template have this job. Do not add path filters to it: a
+workflow skipped by a path filter never reports, and the pull request waits
+for ever.
 
 ### Admin bypass
 
@@ -116,7 +132,8 @@ Run as an organisation admin, with `admin:org` scope
 ## Verifying
 
 On a pilot repository, the rules in force on the default branch should include
-`pull_request`, `deletion` and `non_fast_forward`, with this ruleset's ID:
+`pull_request`, `deletion`, `non_fast_forward` and `required_status_checks`,
+with this ruleset's ID:
 
 ```bash
 BRANCH=$(gh api /repos/Alien-Greys-Ltd/<repo> --jq .default_branch)
