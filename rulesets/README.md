@@ -23,8 +23,34 @@ each targeted repository:
 | Approval of the most recent push      | Required (the last pusher cannot approve)             |
 | Conversation resolution               | Required                                              |
 | Merge method                          | Squash only                                           |
+| Required status check                 | `Lint code base` from GitHub Actions                  |
 | Force push and branch deletion        | Blocked                                               |
 | Bypass                                | Organisation admins, see below                        |
+
+### Required lint check
+
+Pull requests must pass a check named `Lint code base`, reported by the
+GitHub Actions app (integration ID 15368). A status with the same name from
+any other source does not count. Branches do not need to be up to date with
+the default branch before merging, and the check is not enforced when a
+default branch is first created. See
+[ADR 0002](../docs/adr/0002-require-lint-check.md).
+
+**Before tagging a repository `ruleset-pilot`, make sure it has a workflow
+job named `Lint code base` that runs on every pull request.** Without one,
+no pull request in that repository can merge.
+
+- Repositories created from the organisation template after the job was
+  named (generic-template#18) have it. Older ones must rename their job.
+- Do not filter the `pull_request` trigger by `paths` or `branches`. A
+  skipped workflow never reports, so the pull request waits for ever. A
+  `branches` filter also strands stacked pull requests that are later
+  retargeted to the default branch.
+- CODEOWNERS must cover `.github/workflows/`. A pull request can change the
+  workflow that reports the check, so the check is only as strong as the
+  review of that change.
+- Pull requests already open when the rule is applied need a new push before
+  the check reports.
 
 ### Admin bypass
 
@@ -97,7 +123,22 @@ Run as an organisation admin, with `admin:org` scope
    EOF
    ```
 
-3. Preview the change. This is a dry run that changes nothing:
+3. Check that every pilot repository reports the lint check. Each line
+   should show `Lint code base` from `github-actions` on a recent pull
+   request:
+
+   ```bash
+   for r in $(gh api /orgs/Alien-Greys-Ltd/properties/values --paginate \
+       --jq '.[] | select(any(.properties[]; .property_name == "ruleset-pilot" and .value == "true")) | .repository_name'); do
+     pr=$(gh pr list -R "Alien-Greys-Ltd/$r" --state all --limit 1 --json number --jq '.[0].number')
+     [ -z "$pr" ] && { echo "$r: no pull requests"; continue; }
+     sha=$(gh pr view "$pr" -R "Alien-Greys-Ltd/$r" --json headRefOid --jq .headRefOid)
+     echo "$r: $(gh api "/repos/Alien-Greys-Ltd/$r/commits/$sha/check-runs" \
+       --jq '[.check_runs[] | select(.name == "Lint code base") | .app.slug] | unique | join(",")')"
+   done
+   ```
+
+4. Preview the change. This is a dry run that changes nothing:
 
    ```bash
    rulesets/apply.sh rulesets/default-branch.json
@@ -107,7 +148,7 @@ Run as an organisation admin, with `admin:org` scope
    difference from the live version. Fields that GitHub adds with default
    values can appear in the difference; they are harmless.
 
-4. Apply it:
+5. Apply it:
 
    ```bash
    rulesets/apply.sh rulesets/default-branch.json --execute
@@ -116,7 +157,8 @@ Run as an organisation admin, with `admin:org` scope
 ## Verifying
 
 On a pilot repository, the rules in force on the default branch should include
-`pull_request`, `deletion` and `non_fast_forward`, with this ruleset's ID:
+`pull_request`, `deletion`, `non_fast_forward` and `required_status_checks`,
+with this ruleset's ID:
 
 ```bash
 BRANCH=$(gh api /repos/Alien-Greys-Ltd/<repo> --jq .default_branch)
