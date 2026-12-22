@@ -56,7 +56,8 @@ Alternatives considered:
   is not enforced on branch creation, but no pull request can merge until the
   job exists or the repository is marked `lint-exempt`.
 - Unarchived, transferred and forked repositories are covered as soon as they
-  join. The README says how to handle each.
+  join. [`rulesets/README.md`](../../rulesets/README.md) says how to
+  handle each.
 - Classic branch protection on newly covered repositories stacks with the
   rulesets, so it must be exported and removed for the single-approval rule
   to take effect.
