@@ -18,35 +18,51 @@ protection from the ruleset.
 
 ## Decision
 
-Target every repository whose `ruleset-exempt` custom property is `false`.
+Cover every repository, with opt-out by exception, and split the ruleset in
+two so that opting out of the lint check does not remove branch protection:
 
-- The property is required, defaults to `false`, and only organisation
-  actors may set it. GitHub applies the default to every repository without an
-  explicit value, so existing and new repositories are covered without anyone
-  having to tag them.
-- An organisation admin opts a repository out by setting the property to
+| Ruleset                     | Rules                                              | Covers repositories where   |
+| --------------------------- | -------------------------------------------------- | --------------------------- |
+| `default-branch-protection` | Pull request, approvals, no force push or deletion | `ruleset-exempt` is `false` |
+| `default-branch-lint-check` | Required `Lint code base` check                    | `lint-exempt` is `false`    |
+
+- Both properties are required, default to `false`, and only organisation
+  actors may set them. GitHub applies the default to every repository without
+  an explicit value, so existing and new repositories are covered without
+  anyone having to tag them.
+- An organisation admin opts a repository out by setting a property to
   `true`. Exemptions are temporary and each needs an issue for the work that
-  removes it, such as adding a lint workflow or fixing existing lint debt.
-- The condition includes `ruleset-exempt` = `false`, rather than excluding
+  removes it. Lint problems are handled with `lint-exempt`, which keeps branch
+  protection.
+- The conditions include the property value `false`, rather than excluding
   `true` with an empty include list. The API documentation does not say what
   an empty `include` matches.
+- The property schemas are kept in `rulesets/properties.json` and applied with
+  a dry-run-first script, like the rulesets, so changes to them are reviewed.
 - `ruleset-pilot` is deleted once the change is verified.
 
-Alternative considered: a `repository_name` condition with `~ALL` and an
-exclude list. Rejected because exclusions would put private repository names
-into this public repository.
+Alternatives considered:
+
+- A `repository_name` condition with `~ALL` and an exclude list. Rejected
+  because exclusions would put private repository names into this public
+  repository.
+- One ruleset with one exemption property. Rejected because exempting a
+  repository for lint debt would also remove its branch protection.
 
 ## Consequences
 
 - New repositories are protected from creation. A repository created without
   a `Lint code base` job can still receive its first push, because the check
   is not enforced on branch creation, but no pull request can merge until the
-  job exists. Creating from the organisation template avoids this.
+  job exists or the repository is marked `lint-exempt`.
+- Unarchived, transferred and forked repositories are covered as soon as they
+  join. The README says how to handle each.
 - Classic branch protection on newly covered repositories stacks with the
-  ruleset, so it must be exported and removed for the single-approval rule to
-  take effect.
-- If the property default were removed or changed, every repository without an
-  explicit value would drop out of the ruleset. Changing the property is an
-  organisation admin action and must go through this repository first.
-- Exempt repositories have no protection from this ruleset. Review the
-  exemption list when reviewing the audit log.
+  rulesets, so it must be exported and removed for the single-approval rule
+  to take effect.
+- If a property default were removed or changed, every repository without an
+  explicit value would drop out of its ruleset. `check.sh` shows coverage per
+  repository, and setting the value explicitly restores it without a pull
+  request.
+- Exempt repositories have no protection from the ruleset they are exempt
+  from. Review the exemption list when reviewing the audit log.

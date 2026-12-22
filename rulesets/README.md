@@ -3,16 +3,26 @@
 Rulesets defined here apply across `Alien-Greys-Ltd` repositories. They replace
 the per-repository setup workflow that used to live in the organisation's
 repository template. See
-[ADR 0001](../docs/adr/0001-org-rulesets-for-branch-protection.md).
+[ADR 0001](../docs/adr/0001-org-rulesets-for-branch-protection.md) and
+[ADR 0003](../docs/adr/0003-apply-ruleset-to-all-repositories.md).
 
-The JSON files are the source of truth. Changes are reviewed by pull request,
-then applied by an organisation admin with [`apply.sh`](apply.sh). Any change
-made in the GitHub UI is overwritten the next time the file is applied.
+The files here are the source of truth. Changes are reviewed by pull request,
+then applied by an organisation admin:
+
+| File                                         | What it defines                          | Applied with                     |
+| -------------------------------------------- | ---------------------------------------- | -------------------------------- |
+| [`default-branch.json`](default-branch.json) | Default branch protection ruleset        | [`apply.sh`](apply.sh)           |
+| [`lint-check.json`](lint-check.json)         | Required lint check ruleset              | [`apply.sh`](apply.sh)           |
+| [`properties.json`](properties.json)         | Custom properties the rulesets target on | [`properties.sh`](properties.sh) |
+
+[`check.sh`](check.sh) reports, read-only, what the rulesets do to each
+repository. Any change made in the GitHub UI is overwritten the next time the
+files are applied.
 
 ## Default branch protection
 
-[`default-branch.json`](default-branch.json) applies to the default branch of
-each targeted repository:
+`default-branch-protection` applies to the default branch of every repository
+whose `ruleset-exempt` property is `false`:
 
 | Rule                                  | Setting                                               |
 | ------------------------------------- | ----------------------------------------------------- |
@@ -23,151 +33,164 @@ each targeted repository:
 | Approval of the most recent push      | Required (the last pusher cannot approve)             |
 | Conversation resolution               | Required                                              |
 | Merge method                          | Squash only                                           |
-| Required status check                 | `Lint code base` from GitHub Actions                  |
 | Force push and branch deletion        | Blocked                                               |
 | Bypass                                | Organisation admins, see below                        |
 
-### Required lint check
+## Required lint check
 
-Pull requests must pass a check named `Lint code base`, reported by the
-GitHub Actions app (integration ID 15368). A status with the same name from
-any other source does not count. Branches do not need to be up to date with
-the default branch before merging, and the check is not enforced when a
-default branch is first created. See
+`default-branch-lint-check` applies to the default branch of every repository
+whose `lint-exempt` property is `false`. Pull requests must pass a check named
+`Lint code base`, reported by the GitHub Actions app (integration ID 15368). A
+status with the same name from any other source does not count. Branches do
+not need to be up to date with the default branch before merging, and the
+check is not enforced when a default branch is first created. See
 [ADR 0002](../docs/adr/0002-require-lint-check.md).
 
-**Every repository the ruleset covers needs a workflow job named
+It is a separate ruleset so that a repository with lint problems can be
+exempted from the check while keeping its branch protection.
+
+**Every repository this ruleset covers needs a workflow job named
 `Lint code base` that runs on every pull request.** Without one, no pull
 request in that repository can merge. New repositories are covered
 automatically: create them from the organisation template, or include the
-lint workflow in the first push, which the ruleset allows. Otherwise mark the
-repository exempt until it has one.
+lint workflow in the first push, which the ruleset allows. Otherwise set
+`lint-exempt` to `true` until the repository has one.
 
-- Repositories created from the organisation template after the job was
-  named (generic-template#18) have it. Older ones must rename their job.
-- Do not filter the `pull_request` trigger by `paths` or `branches`. A
-  skipped workflow never reports, so the pull request waits for ever. A
-  `branches` filter also strands stacked pull requests that are later
-  retargeted to the default branch.
+- Do not rename the job. Do not filter its `pull_request` trigger by `paths`;
+  a skipped workflow never reports, so the pull request waits for ever. A
+  `branches` filter strands stacked pull requests that are later retargeted
+  to the default branch.
 - CODEOWNERS must cover `.github/workflows/`. A pull request can change the
   workflow that reports the check, so the check is only as strong as the
   review of that change.
 - Pull requests already open when the rule is applied need a new push before
   the check reports.
 
+## Targeting
+
+Both rulesets target a custom property, defined in
+[`properties.json`](properties.json):
+
+| Property         | Ruleset                     | Default |
+| ---------------- | --------------------------- | ------- |
+| `ruleset-exempt` | `default-branch-protection` | `false` |
+| `lint-exempt`    | `default-branch-lint-check` | `false` |
+
+Both properties are required and default to `false`, and repositories without
+an explicit value inherit the default, so every existing and newly created
+repository is covered. Only organisation actors can set them. An organisation
+admin opts a repository out by setting a property to `true`.
+
+- Prefer `lint-exempt` over `ruleset-exempt`: it keeps branch protection.
+- Exemptions are temporary. Each needs an issue for the work that removes it.
+- Properties are used instead of repository names to keep private repository
+  names out of this public repository.
+
+The rulesets were first piloted on repositories tagged with a `ruleset-pilot`
+property, then extended to all repositories.
+
+### Repositories that join later
+
+- **Unarchived repositories** are covered at once. If one has no
+  `Lint code base` job, set `lint-exempt` to `true` before unarchiving it, or
+  make the first pull request the one that adds the lint workflow.
+- **Repositories transferred in** inherit the defaults and are covered at once.
+  Check them with `check.sh` straight after the transfer, and remove any
+  classic protection they bring.
+- **Forks of external projects** are covered, so syncing from upstream needs a
+  pull request. Set `ruleset-exempt` to `true` on a fork that only mirrors
+  upstream.
+
 ### Admin bypass
 
-Organisation admins have `pull_request` bypass. They cannot push directly to a
-default branch, but they can merge a pull request, including their own,
-without an approval or resolved conversations. This is kept for urgent fixes.
-It is an accepted risk (see the ADR): review bypass events in the
-organisation audit log, and keep automation accounts out of the organisation
-admin role.
+Organisation admins have `pull_request` bypass on both rulesets. They cannot
+push directly to a default branch, but they can merge a pull request,
+including their own, without an approval, resolved conversations or a passing
+lint check. This is kept for urgent fixes. It is an accepted risk (see the
+ADRs): review bypass events in the organisation audit log, and keep
+automation accounts out of the organisation admin role.
 
-### What the ruleset cannot enforce
+### What the rulesets cannot enforce
 
 These depend on organisation settings and team membership, not on the
-ruleset:
+rulesets:
 
 - **Who counts as an approver.** Any account with write access can approve.
   Code owner review limits this to the CODEOWNERS team, so automation accounts
-  must not be members of a team named in CODEOWNERS.
+  must not be members of a team named in CODEOWNERS. A team with one human
+  member cannot approve that member's own pull requests, so those need
+  another member or an admin bypass.
 - **Actions approving pull requests.** Keep "Allow GitHub Actions to create
   and approve pull requests" turned off under **Organisation settings >
   Actions > General**.
 
-### Targeting
-
-Every repository whose custom property `ruleset-exempt` is `false`. The
-property is required and defaults to `false`, and repositories without an
-explicit value inherit the default, so every existing and newly created
-repository is covered. An organisation admin opts a repository out by setting
-`ruleset-exempt` to `true`. Exemptions should be temporary, with an issue
-tracking the work to remove them. Using a property rather than repository
-names keeps private repository names out of this public file.
-
-The ruleset was first piloted on repositories tagged with a `ruleset-pilot`
-property ([ADR 0001](../docs/adr/0001-org-rulesets-for-branch-protection.md)),
-then extended to all repositories
-([ADR 0003](../docs/adr/0003-apply-ruleset-to-all-repositories.md)).
-
 ### Classic branch protection
 
 Rulesets and classic branch protection both apply, and the stricter setting
-wins. A repository that still has classic protection requiring 2
-approvals keeps requiring 2. For each repository, a repository admin
-should:
+wins. A repository that still has classic protection requiring 2 approvals,
+or an old required status check that no longer reports, stays blocked. The
+`classic` column of `check.sh` shows it. For each repository that has it, a
+repository admin should:
 
 1. Save the current classic protection somewhere private:
    `gh api /repos/Alien-Greys-Ltd/<repo>/branches/<branch>/protection`.
-2. Move any required status checks into a repository ruleset.
-3. Remove the classic protection once the org ruleset is confirmed in force.
+2. Move any required status checks that are still wanted into a repository
+   ruleset. Drop checks from tools no longer in use.
+3. Remove the classic protection once the org rulesets are confirmed in force.
 
 ## Applying
 
 Run as an organisation admin, with `admin:org` scope
 (`gh auth refresh -h github.com -s admin:org`), from a clean checkout of
-`main`.
+`main`. Every script except `check.sh` is a dry run unless given `--execute`.
 
-1. Create the custom property (once). It is required, defaults to `false`,
-   and only organisation actors may set it:
+1. Create or update the custom properties. Preview, then apply:
 
    ```bash
-   gh api --method PUT /orgs/Alien-Greys-Ltd/properties/schema/ruleset-exempt \
-     -f value_type=true_false \
-     -F required=true \
-     -f default_value=false \
-     -f values_editable_by=org_actors \
-     -f description="Repository is excluded from the org default branch ruleset"
+   rulesets/properties.sh
+   rulesets/properties.sh --execute
    ```
 
-2. Mark any repository that must not be covered yet as exempt:
+2. Mark repositories that must not be covered yet:
 
    ```bash
    gh api --method PATCH /orgs/Alien-Greys-Ltd/properties/values --input - <<'EOF'
    {
      "repository_names": ["<repo>"],
-     "properties": [{ "property_name": "ruleset-exempt", "value": "true" }]
+     "properties": [{ "property_name": "lint-exempt", "value": "true" }]
    }
    EOF
    ```
 
-3. Check that every active repository that is not exempt reports the lint
-   check. Each line should show `github-actions:success` from the latest pull
-   request, `exempt`, or `no pull requests` for a repository whose lint
-   workflow you have confirmed by hand. A repository showing `failure` is
-   blocked as soon as the ruleset covers it: fix it or mark it exempt first.
+3. Check every repository before applying:
 
    ```bash
-   for r in $(gh repo list Alien-Greys-Ltd --no-archived --limit 500 --json name --jq '.[].name'); do
-     ex=$(gh api "/repos/Alien-Greys-Ltd/$r/properties/values" \
-       --jq '.[] | select(.property_name == "ruleset-exempt") | .value')
-     [ "$ex" = "true" ] && { echo "$r: exempt"; continue; }
-     pr=$(gh pr list -R "Alien-Greys-Ltd/$r" --state all --limit 1 --json number --jq '.[0].number')
-     [ -z "$pr" ] && { echo "$r: no pull requests"; continue; }
-     sha=$(gh pr view "$pr" -R "Alien-Greys-Ltd/$r" --json headRefOid --jq .headRefOid)
-     echo "$r: $(gh api "/repos/Alien-Greys-Ltd/$r/commits/$sha/check-runs" \
-       --jq '[.check_runs[] | select(.name == "Lint code base") | .app.slug + ":" + (.conclusion // "pending")] | unique | join(",")')"
-   done
+   rulesets/check.sh | column -t -s $'\t'
    ```
 
-4. Preview the change. This is a dry run that changes nothing:
+   For every repository that is not `lint-exempt`, the `lint` column must show
+   `success`. `missing` or `failure` means its pull requests will be blocked:
+   fix it or exempt it first. `no pull requests` needs a manual check that the
+   repository has the job. Deal with any `classic` protection that requires
+   more than 1 approval or an old status check.
+
+4. Apply the lint ruleset first, then the protection ruleset, so the lint check
+   is never missing in between. Preview each, then apply:
 
    ```bash
+   rulesets/apply.sh rulesets/lint-check.json
+   rulesets/apply.sh rulesets/lint-check.json --execute
    rulesets/apply.sh rulesets/default-branch.json
-   ```
-
-   It shows whether the ruleset would be created or replaced, and the
-   difference from the live version. Fields that GitHub adds with default
-   values can appear in the difference; they are harmless.
-
-5. Apply it:
-
-   ```bash
    rulesets/apply.sh rulesets/default-branch.json --execute
    ```
 
-6. Once [verified](#verifying), delete the retired pilot property:
+   The preview shows whether a ruleset would be created or replaced, and the
+   difference from the live version. Fields that GitHub adds with default
+   values can appear in the difference; they are harmless.
+
+5. [Verify](#verifying) straight away.
+
+6. Once verified, delete the retired pilot property:
 
    ```bash
    gh api --method DELETE /orgs/Alien-Greys-Ltd/properties/schema/ruleset-pilot
@@ -175,25 +198,43 @@ Run as an organisation admin, with `admin:org` scope
 
 ## Verifying
 
-On a covered repository, the rules in force on the default branch should include
-`pull_request`, `deletion`, `non_fast_forward` and `required_status_checks`,
-with this ruleset's ID:
-
 ```bash
-BRANCH=$(gh api /repos/Alien-Greys-Ltd/<repo> --jq .default_branch)
-gh api "/repos/Alien-Greys-Ltd/<repo>/rules/branches/${BRANCH}" \
-  --jq '.[] | [.type, .ruleset_id] | @tsv'
+rulesets/check.sh | column -t -s $'\t'
 ```
 
-Run it on a repository that was never in the pilot to confirm it is now
-covered, and on an exempt repository to confirm it is not.
+The `rules` column shows the rule types in force on each default branch:
+
+- `deletion`, `non_fast_forward` and `pull_request` on every repository that
+  is not `ruleset-exempt`;
+- `required_status_checks` as well on every repository that is not
+  `lint-exempt`;
+- none of these from the org rulesets on an exempt repository.
+
+Check a repository that was never in the pilot, and create a scratch
+repository to confirm new repositories are covered, then delete it.
 
 ## Rolling back
 
-- One repository: set its `ruleset-exempt` property to `true`.
-- Every repository: set `"enforcement": "disabled"` in the file, merge, and
-  apply. Repositories whose classic protection was removed are then
+- **One repository:** set its `lint-exempt` or `ruleset-exempt` property to
+  `true`.
+- **Every repository:** set `"enforcement": "disabled"` in the file, merge,
+  and apply. Repositories whose classic protection was removed are then
   unprotected, so restore it from the saved copy if the pause will be long.
+- **Repositories not covered after applying** (the `rules` column is empty
+  where it should not be): set the property explicitly, which needs no pull
+  request:
+
+  ```bash
+  gh api --method PATCH /orgs/Alien-Greys-Ltd/properties/values --input - <<'EOF'
+  {
+    "repository_names": ["<repo>", "<repo>"],
+    "properties": [
+      { "property_name": "ruleset-exempt", "value": "false" },
+      { "property_name": "lint-exempt", "value": "false" }
+    ]
+  }
+  EOF
+  ```
 
 ## Per-repository settings not covered by rulesets
 

@@ -1,0 +1,18 @@
+[
+  {
+    "property_name": "ruleset-exempt",
+    "value_type": "true_false",
+    "required": true,
+    "default_value": "false",
+    "values_editable_by": "org_actors",
+    "description": "Repository is excluded from the default branch protection ruleset"
+  },
+  {
+    "property_name": "lint-exempt",
+    "value_type": "true_false",
+    "required": true,
+    "default_value": "false",
+    "values_editable_by": "org_actors",
+    "description": "Repository is excluded from the required lint check ruleset"
+  }
+]
