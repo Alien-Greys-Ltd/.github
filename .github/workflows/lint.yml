@@ -36,5 +36,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_BRANCH: main
           MULTI_STATUS: "false"
+          # The read-only token cannot post the summary comment.
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: "false"
           # Pull requests lint only the files they change; pushes to main lint everything.
           VALIDATE_ALL_CODEBASE: ${{ github.event_name == 'push' }}
