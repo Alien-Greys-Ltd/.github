@@ -36,9 +36,12 @@ the default branch before merging, and the check is not enforced when a
 default branch is first created. See
 [ADR 0002](../docs/adr/0002-require-lint-check.md).
 
-**Before tagging a repository `ruleset-pilot`, make sure it has a workflow
-job named `Lint code base` that runs on every pull request.** Without one,
-no pull request in that repository can merge.
+**Every repository the ruleset covers needs a workflow job named
+`Lint code base` that runs on every pull request.** Without one, no pull
+request in that repository can merge. New repositories are covered
+automatically: create them from the organisation template, or include the
+lint workflow in the first push, which the ruleset allows. Otherwise mark the
+repository exempt until it has one.
 
 - Repositories created from the organisation template after the job was
   named (generic-template#18) have it. Older ones must rename their job.
@@ -75,21 +78,24 @@ ruleset:
 
 ### Targeting
 
-Phase 1 (pilot): repositories whose custom property `ruleset-pilot` is `true`.
-Using a property rather than repository names keeps private repository names
-out of this public file. Repositories without the property, including newly
-created ones, are not protected by this ruleset until they are tagged.
+Every repository whose custom property `ruleset-exempt` is `false`. The
+property is required and defaults to `false`, and repositories without an
+explicit value inherit the default, so every existing and newly created
+repository is covered. An organisation admin opts a repository out by setting
+`ruleset-exempt` to `true`. Exemptions should be temporary, with an issue
+tracking the work to remove them. Using a property rather than repository
+names keeps private repository names out of this public file.
 
-Phase 2: once the pilot is proven, target all repositories and opt out by
-exception, using a `ruleset-exempt` property rather than repository names.
-Confirm the exact condition shape against the API when making that change,
-then retire `ruleset-pilot`.
+The ruleset was first piloted on repositories tagged with a `ruleset-pilot`
+property ([ADR 0001](../docs/adr/0001-org-rulesets-for-branch-protection.md)),
+then extended to all repositories
+([ADR 0003](../docs/adr/0003-apply-ruleset-to-all-repositories.md)).
 
 ### Classic branch protection
 
 Rulesets and classic branch protection both apply, and the stricter setting
-wins. A pilot repository that still has classic protection requiring 2
-approvals keeps requiring 2. For each pilot repository, a repository admin
+wins. A repository that still has classic protection requiring 2
+approvals keeps requiring 2. For each repository, a repository admin
 should:
 
 1. Save the current classic protection somewhere private:
@@ -103,33 +109,39 @@ Run as an organisation admin, with `admin:org` scope
 (`gh auth refresh -h github.com -s admin:org`), from a clean checkout of
 `main`.
 
-1. Create the custom property (once). Only organisation actors may set it:
+1. Create the custom property (once). It is required, defaults to `false`,
+   and only organisation actors may set it:
 
    ```bash
-   gh api --method PUT /orgs/Alien-Greys-Ltd/properties/schema/ruleset-pilot \
+   gh api --method PUT /orgs/Alien-Greys-Ltd/properties/schema/ruleset-exempt \
      -f value_type=true_false \
+     -F required=true \
+     -f default_value=false \
      -f values_editable_by=org_actors \
-     -f description="Repository is in the org ruleset pilot"
+     -f description="Repository is excluded from the org default branch ruleset"
    ```
 
-2. Tag each pilot repository:
+2. Mark any repository that must not be covered yet as exempt:
 
    ```bash
    gh api --method PATCH /orgs/Alien-Greys-Ltd/properties/values --input - <<'EOF'
    {
-     "repository_names": ["<repo>", ".github"],
-     "properties": [{ "property_name": "ruleset-pilot", "value": "true" }]
+     "repository_names": ["<repo>"],
+     "properties": [{ "property_name": "ruleset-exempt", "value": "true" }]
    }
    EOF
    ```
 
-3. Check that every pilot repository reports the lint check. Each line
-   should show `Lint code base` from `github-actions` on a recent pull
-   request:
+3. Check that every active repository that is not exempt reports the lint
+   check. Each line should show `github-actions` from a recent pull request,
+   `exempt`, or `no pull requests` for a repository whose lint workflow you
+   have confirmed by hand:
 
    ```bash
-   for r in $(gh api /orgs/Alien-Greys-Ltd/properties/values --paginate \
-       --jq '.[] | select(any(.properties[]; .property_name == "ruleset-pilot" and .value == "true")) | .repository_name'); do
+   for r in $(gh repo list Alien-Greys-Ltd --no-archived --limit 500 --json name --jq '.[].name'); do
+     ex=$(gh api "/repos/Alien-Greys-Ltd/$r/properties/values" \
+       --jq '.[] | select(.property_name == "ruleset-exempt") | .value')
+     [ "$ex" = "true" ] && { echo "$r: exempt"; continue; }
      pr=$(gh pr list -R "Alien-Greys-Ltd/$r" --state all --limit 1 --json number --jq '.[0].number')
      [ -z "$pr" ] && { echo "$r: no pull requests"; continue; }
      sha=$(gh pr view "$pr" -R "Alien-Greys-Ltd/$r" --json headRefOid --jq .headRefOid)
@@ -154,9 +166,15 @@ Run as an organisation admin, with `admin:org` scope
    rulesets/apply.sh rulesets/default-branch.json --execute
    ```
 
+6. Once [verified](#verifying), delete the retired pilot property:
+
+   ```bash
+   gh api --method DELETE /orgs/Alien-Greys-Ltd/properties/schema/ruleset-pilot
+   ```
+
 ## Verifying
 
-On a pilot repository, the rules in force on the default branch should include
+On a covered repository, the rules in force on the default branch should include
 `pull_request`, `deletion`, `non_fast_forward` and `required_status_checks`,
 with this ruleset's ID:
 
@@ -166,13 +184,12 @@ gh api "/repos/Alien-Greys-Ltd/<repo>/rules/branches/${BRANCH}" \
   --jq '.[] | [.type, .ruleset_id] | @tsv'
 ```
 
-Run the same command on a repository outside the pilot to confirm it is not
-affected.
+Run it on a repository that was never in the pilot to confirm it is now
+covered, and on an exempt repository to confirm it is not.
 
 ## Rolling back
 
-- One repository: set its `ruleset-pilot` property to `false` (phase 1), or
-  mark it exempt (phase 2).
+- One repository: set its `ruleset-exempt` property to `true`.
 - Every repository: set `"enforcement": "disabled"` in the file, merge, and
   apply. Repositories whose classic protection was removed are then
   unprotected, so restore it from the saved copy if the pause will be long.

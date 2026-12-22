@@ -17,8 +17,8 @@
     "repository_property": {
       "include": [
         {
-          "name": "ruleset-pilot",
-          "property_values": ["true"],
+          "name": "ruleset-exempt",
+          "property_values": ["false"],
           "source": "custom"
         }
       ],
