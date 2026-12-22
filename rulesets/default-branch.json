@@ -17,8 +17,8 @@
     "repository_property": {
       "include": [
         {
-          "name": "ruleset-pilot",
-          "property_values": ["true"],
+          "name": "ruleset-exempt",
+          "property_values": ["false"],
           "source": "custom"
         }
       ],
@@ -37,16 +37,6 @@
         "require_last_push_approval": true,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["squash"]
-      }
-    },
-    {
-      "type": "required_status_checks",
-      "parameters": {
-        "strict_required_status_checks_policy": false,
-        "do_not_enforce_on_create": true,
-        "required_status_checks": [
-          { "context": "Lint code base", "integration_id": 15368 }
-        ]
       }
     }
   ]

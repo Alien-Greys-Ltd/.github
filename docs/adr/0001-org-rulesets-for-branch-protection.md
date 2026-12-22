@@ -64,7 +64,8 @@ Accepted risks, to be reviewed after the pilot:
   [ADR 0002](0002-require-lint-check.md), which requires the SuperLinter check
   only.
 - **Phase 1 gap.** Repositories outside the pilot, including new ones, have no
-  protection from this ruleset until tagged.
+  protection from this ruleset until tagged. Closed by
+  [ADR 0003](0003-apply-ruleset-to-all-repositories.md).
 - **Classic protection stacks with rulesets** and the stricter setting wins.
   Pilot repositories must have classic protection exported and removed before
   the 1-approval rule takes effect.

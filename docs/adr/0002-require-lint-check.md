@@ -36,8 +36,9 @@ Add a `required_status_checks` rule to the `default-branch-protection` ruleset:
 
 - A repository must have a `Lint code base` job running on every pull request
   before it is targeted by the ruleset. Otherwise none of its pull requests can
-  merge. This is now a precondition for tagging a repository `ruleset-pilot`,
-  and for phase 2.
+  merge. This is now a precondition for a repository being covered by the
+  ruleset. ADR 0003 moves the check into its own ruleset, with a separate
+  `lint-exempt` opt-out.
 - The job name is part of the contract. Renaming it in any repository blocks
   that repository's pull requests until the ruleset is changed to match.
 - The check proves that an Actions job with that name passed, not that it ran
