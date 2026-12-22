@@ -133,9 +133,10 @@ Run as an organisation admin, with `admin:org` scope
    ```
 
 3. Check that every active repository that is not exempt reports the lint
-   check. Each line should show `github-actions` from a recent pull request,
-   `exempt`, or `no pull requests` for a repository whose lint workflow you
-   have confirmed by hand:
+   check. Each line should show `github-actions:success` from the latest pull
+   request, `exempt`, or `no pull requests` for a repository whose lint
+   workflow you have confirmed by hand. A repository showing `failure` is
+   blocked as soon as the ruleset covers it: fix it or mark it exempt first.
 
    ```bash
    for r in $(gh repo list Alien-Greys-Ltd --no-archived --limit 500 --json name --jq '.[].name'); do
@@ -146,7 +147,7 @@ Run as an organisation admin, with `admin:org` scope
      [ -z "$pr" ] && { echo "$r: no pull requests"; continue; }
      sha=$(gh pr view "$pr" -R "Alien-Greys-Ltd/$r" --json headRefOid --jq .headRefOid)
      echo "$r: $(gh api "/repos/Alien-Greys-Ltd/$r/commits/$sha/check-runs" \
-       --jq '[.check_runs[] | select(.name == "Lint code base") | .app.slug] | unique | join(",")')"
+       --jq '[.check_runs[] | select(.name == "Lint code base") | .app.slug + ":" + (.conclusion // "pending")] | unique | join(",")')"
    done
    ```
 
